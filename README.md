@@ -4,6 +4,7 @@
 ![device](https://img.shields.io/badge/device-OnePlus%2016%20%2F%20PYB110-green)
 ![os](https://img.shields.io/badge/ColorOS-17.0.1.201%28CN01%29-orange)
 ![type](https://img.shields.io/badge/type-Magisk%20%2F%20KernelSU%20%2F%20APatch-lightgrey)
+![license](https://img.shields.io/badge/license-MIT-green)
 
 一加16（PYB110）在 ColorOS 17 上的**配置层**全局 165Hz 模块：不改分区、不碰 system_server、不用 LSPosed，卸载即恢复。
 
@@ -301,7 +302,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build.ps1
 
 ## 许可证
 
-本仓库暂未声明开源许可证（默认保留所有权利）。如需转载、二次分发或用于其它机型，请先开 issue 联系作者。
+[MIT](LICENSE) © 2026 wanlyg
+
+可以自由使用、修改、分发（包括商用），保留版权声明即可。二次分发或移植到其它机型时，欢迎开 issue 说一声，方便别人找到上游。
 
 ---
 

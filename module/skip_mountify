@@ -1,0 +1,3 @@
+# Mountify（Magisk 模式）跳过标记，含义同 skip_mount。
+# 本模块不提供 system/ 目录，Mountify 本来就不会挂载它；
+# 这个文件只是把「不要接管本模块」写清楚。

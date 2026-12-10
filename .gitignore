@@ -1,0 +1,13 @@
+# 构建产物（走 Release 附件，不入库）
+build/*.zip
+build/_check/
+build/refresh_rate_config.reference.xml
+
+# 真机抓包（含设备/固件信息，不入库）
+dump/
+165dump.zip
+
+# 系统垃圾
+Thumbs.db
+desktop.ini
+.DS_Store

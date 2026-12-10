@@ -1,0 +1,9 @@
+# 该文件是兼容性标记，不会被当成内容读取。
+#
+# 本模块不使用「模块内 system/ 目录 + 管理器挂载」这种形式，
+# 而是自己在 post-fs-data 里 bind mount /my_product/etc 下的三个文件。
+# 这个标记让 KernelSU / APatch / Mountify 明确跳过本模块的挂载流程：
+#   - KernelSU / APatch：skip_mount 只跳过挂载，脚本照常执行
+#   - Mountify：不把本模块列进它的 overlay 候选（本模块也没有 system/ 目录）
+#
+# 是否保留这个文件对功能没有影响；删掉也不会让 Mountify 动到 /my_product。

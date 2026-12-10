@@ -1,0 +1,6 @@
+id=oplus165hz
+name=OnePlus 16 全局 165Hz (ColorOS 17)
+version=v0.1.4
+versionCode=5
+author=wanlyg
+description=配置层补丁：把应用/场景的 120Hz 档映射到 165Hz，动画目标帧率提到 165；保留 LTPO、视频与游戏自身的帧率策略。全部为 bind mount，卸载即恢复。

@@ -133,7 +133,7 @@ su -c 'sh /data/adb/modules/oplus165hz/tools/verify.sh'
 
 | 段 | 看什么 |
 |---|---|
-| 1 | 补丁是否挂上（`mount | grep oplus165hz/work`） |
+| 1 | 补丁是否挂上（`mount \| grep oplus165hz/work`） |
 | 1b | 三个目标路径上的挂载来源，确认没被别的模块/overlay 盖住 |
 | 2 | 设置档位（7=165，8=极速） |
 | 3 | `mActiveModeId` / `mActiveRenderFrameRate` |

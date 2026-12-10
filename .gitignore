@@ -7,6 +7,9 @@ build/refresh_rate_config.reference.xml
 dump/
 165dump.zip
 
+# 平板项目（独立仓库，不混进手机模块）
+pad/
+
 # 系统垃圾
 Thumbs.db
 desktop.ini

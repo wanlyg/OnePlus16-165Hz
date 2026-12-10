@@ -1,71 +1,127 @@
-# OnePlus 16 / ColorOS 17 全局 165Hz Magisk 模块
+# OnePlus 16 全局 165Hz（ColorOS 17）
 
-真机：**PYB110（一加16 国行）**，固件 **PYB110_17.0.1.201(CN01)**，Android 17 / ColorOS 17。
+![module](https://img.shields.io/badge/module-v0.1.4-blue)
+![device](https://img.shields.io/badge/device-OnePlus%2016%20%2F%20PYB110-green)
+![os](https://img.shields.io/badge/ColorOS-17.0.1.201%28CN01%29-orange)
+![type](https://img.shields.io/badge/type-Magisk%20%2F%20KernelSU%20%2F%20APatch-lightgrey)
 
-当前状态：**v0.1.2 已生成并可刷入**（`build/oplus165hz-v0.1.2.zip`），属于配置层补丁，不改 system 分区、不碰 system_server。破坏性命令审计见 [AUDIT.md](AUDIT.md)。
+一加16（PYB110）在 ColorOS 17 上的**配置层**全局 165Hz 模块：不改分区、不碰 system_server、不用 LSPosed，卸载即恢复。
 
-## 结论先行（基于 `dump/165dump/` 真机文件）
+> 只针对一加16 / ColorOS 17 的刷新率配置表。别的机型（包括一加15）**不要刷**，表格式和 rateId 语义都不一样。
 
-- 165Hz 面板模式确实存在：`Display.Mode.modeId = 5`（1272×2772）/ `11`（1080×2354）；系统采集时已跑在 165。
-- 但 `refresh_rate_config.xml` 里 **2193 条应用配置中只有 132 条在「高刷档」映射到 165**，1175 条仍映射到 120 —— 这是「开了 165，很多应用还是 120」的直接原因。
-- `sys_dynamic_frame_config.xml` 里 **所有动画场景的 `targetFramerate` 都是 120**（滑动、转场、输入法、fling），这是 UI 不够 165 的第二处根因。
-- 154 个游戏是 `8-1-2-8-8`，走 **185（极速）**；视频/音乐类被原厂压到 90/60。本模块 v0.1 不动这些。
+---
 
-完整分析见 [ANALYSIS.md](ANALYSIS.md)。
+## 这个模块解决什么问题
 
-## 模块做什么
+一加16 官方宣传「全局 165Hz」，设置里也确实有 165 档，实测面板也能跑到 165。但真机 dump 显示有两处把帧率压在 120：
 
-| 开关 | 默认 | 作用 |
-|---|---|---|
-| `PATCH_RATEID_120_TO_165` | 1 | `rateId` 里值为 `3`(120) 的档位改成 `7`(165)；不动 `1/2/4/8` |
-| `PATCH_DEFAULT_AUTO_165` | 1 | 改 `<config defaultRateId>` 兜底档 → `7-1-2-7`（**新装应用靠它**） |
-| `PATCH_ANIM_165` | 1 | 动画 `targetFramerate` 120 → 165 |
-| `FORCE_SETTING_MODE_165` | 0 | 开机把设置档位写成 7 |
-| `PATCH_VRR_LEVEL165` | 0 | 改 `level_list_for_165`（v0.2 再用） |
+**1）应用配置表里，绝大多数应用在高刷档只给到 120**
 
-补丁文件在**每次开机时**从设备现有文件现场生成，固件升级后自动适配；校验不通过就放弃挂载、保持原厂。
+`/my_product/etc/refresh_rate_config.xml` 共 2364 条 `<item>`，其中 2193 条带 `rateId`，每条的 5 列分别是 `auto / 90 / 60 / 120 / 高刷档`：
 
-## 新安装的应用怎么办
+| 列 | 原厂分布 |
+|---|---|
+| 第 4 列（120 档） | 1×201、2×535、**3×1250**、4×1、7×52、8×154 |
+| 第 5 列（高刷档） | 1×196、2×535、**3×1175**、4×1、**7×132**、8×154 |
 
-这是配置层方案的关键点，答案在 `refresh_rate_config.xml` 的 `<config>`：
+也就是说：**只有 132 条应用配置真正被映射到 165，1175 条仍然映射到 120**。这就是「开了 165，切到很多应用还是 120」的直接原因。
 
-```xml
-<config defaultRateId="1-1-2-3" ... />   <!-- 原厂 -->
-<config defaultRateId="7-1-2-7" ... />   <!-- 本模块 -->
-```
+**2）动画场景的生成帧率被写死成 120**
 
-- 表里没有对应 `<item>` 的应用（**包括后装的新应用**）不会报错，而是走这个**兜底档位**：4 列依次是 auto / 90 / 60 / 120 四档的默认值。
-- 原厂 auto 档兜底是 `1`(90Hz) → 所以新装应用在自动档只有 90Hz，这也是为什么必须打开 `PATCH_DEFAULT_AUTO_165`。
-- 改成 `7-1-2-7` 后：自动档 = 165、90 档 = 90、60 档 = 60、120 档 = 165。**新装应用不需要重启、也不需要加条目**，装上就是 165（配置在开机时已加载进 system_server，兜底值对所有未收录包名生效）。
-- 同理，卸载过的应用再装、或者改了包名的马甲包，都自动落在这条兜底上。
+`/my_product/etc/sys_dynamic_frame_config.xml` 里 108 条场景（列表滑动、转场、输入法、fling…）全部是 `targetFramerate="120"`。面板在 165，动画也只按 120 生成。
 
-反过来说：如果某个新应用装上后不是 165，说明它被 **表内已存在但你没注意的条目**（比如 `com.tencent.mm` 的微信小游戏 activity 级条目）或者云端下发的应用列表覆盖了，这时候才需要单独立条目。
+模块就是把这两处的目标值改到 165，**保留**视频/音乐的低帧策略、以及游戏的 185 极速策略。
 
-## 目录
+---
+
+## 工作原理
+
+不做任何「Hook 系统服务」的事，只做两件事：
 
 ```text
-module/                  # 模块本体（build.ps1 打包内容）
-  module.prop
-  customize.sh           # 安装脚本
-  post-fs-data.sh        # 生成补丁 + bind mount
-  service.sh             # boot 后补挂、可选写档位、自检
-  uninstall.sh
-  common/util.sh         # 日志/挂载/校验
-  config/config.sh       # 用户开关
-  tools/verify.sh        # 一键自检（挂载/档位/实际帧率/日志）
-  tools/collect.sh       # 重新抓 dump
-  META-INF/...           # Magisk 安装入口
-tools/build.ps1          # 打包 zip
-ANALYSIS.md              # 真机文件分析
-dump/165dump/            # 本次抓取的原始材料
-build/                   # zip 与参考补丁产物
+开机 post-fs-data
+        │
+        ├─ 读 /my_product/etc/refresh_rate_config.xml  ──► sed 改 rateId/defaultRateId
+        ├─ 读 /my_product/etc/sys_dynamic_frame_config.xml ──► sed 改 targetFramerate
+        │
+        ├─ 校验：根标签 / 条目数 / 「归一化后与原文件逐字节相同」
+        │        （证明只改了目标属性，没有破坏 XML 结构）
+        │
+        └─ mount --bind 补丁副本 → 覆盖 /my_product/etc 原文件（仅本次开机）
 ```
+
+关键点：
+
+- **补丁每次开机现场生成**，不随包发死表 —— 固件升级后自动适配新文件。
+- **校验不过就放弃挂载**，系统保持原厂状态，不会把显示配置改坏。
+- bind mount 只存在于运行时，**重启即消失**，不写 `/my_product`（该分区是 erofs 只读），也不会让 OTA 的完整性校验失败。
+- 想关掉：把开关置 0 或删模块，重启后完全回到原厂。
+
+---
+
+## 支持范围
+
+| 项 | 值 |
+|---|---|
+| 机型 | 一加16（`PYB110`，国行） |
+| 系统 | ColorOS 17，实测固件 `PYB110_17.0.1.201(CN01)` |
+| Root | Magisk / KernelSU / APatch 均可 |
+| 面板模式 | 1272×2772 → modeId 5 是 165Hz；1080×2354 → modeId 11 是 165Hz；两块表都另有 185Hz |
+
+已知不适用：
+
+- 一加15 / 其它 OPPO / realme 机型（rateId 表列数不同：一加15 是 4 列）。
+- OxygenOS / 国际版（未验证，表内容可能不同）。
+- 没有 165Hz 面板模式的机型。
+
+---
 
 ## 安装
 
-1. 刷 `build/oplus165hz-v0.1.2.zip`（Magisk / KernelSU 均可）。
-2. 重启。
-3. 确认设置里刷新率选的是 **165**（档位 7）。
+前置条件：
+
+1. 手机已 root（Magisk / KernelSU / APatch）。
+2. 系统设置里能把刷新率选到 **165**（档位值 7）—— 模块不负责「造出 165」，只负责让应用真的用上 165。
+3. 能进救援模式（Magisk 音量下键安全模式，或 recovery），第一次刷建议先确认这一点。
+
+步骤：
+
+1. 从 [Releases](https://github.com/wanlyg/OnePlus16-165Hz/releases) 下载 `oplus165hz-v0.1.4.zip`。
+2. 在模块管理器里刷入，重启。
+3. 设置 → 显示 → 屏幕刷新率，确认选的是 **165**（不是「极速」185）。
+4. 跑一次自检（见下）。
+
+首次开机后可以看日志确认：
+
+```sh
+su -c 'tail -n 40 /cache/oplus165hz.log'
+```
+
+正常应该能看到：
+
+```text
+refresh_rate_config: version=20261030 rateId-entries=2193
+refresh_rate_config: mounted, rateId-165=1302 rateId-120=0
+```
+
+---
+
+## 开关（`/data/adb/modules/oplus165hz/config/config.sh`）
+
+改完**重启生效**。
+
+| 开关 | 默认 | 作用 |
+|---|---|---|
+| `PATCH_RATEID_120_TO_165` | `1` | 把 `rateId` 里值为 `3`(120) 的列改成 `7`(165)；不动 `1/2/4/8` |
+| `PATCH_DEFAULT_AUTO_165` | `1` | 改 `<config defaultRateId>` 兜底档 → `7-1-2-7`。**新装应用、未收录包名靠这一项** |
+| `PATCH_ANIM_165` | `1` | 动画 `targetFramerate` 120 → 165 |
+| `FORCE_SETTING_MODE_165` | `0` | 开机把设置档位写成 7（写前记原值，卸载时还原） |
+| `PATCH_VRR_LEVEL165` | `0` | 改 `oplus_vrr_config.json` 的 `level_list_for_165`（实验项，暂不建议开） |
+| `LOG_FILE` | `/cache/oplus165hz.log` | 日志路径 |
+
+为什么兜底档必须开：表里没有对应 `<item>` 的应用（包括**后装的新应用**）不会报错，而是走 `<config defaultRateId>`。原厂 auto 档兜底是 `1`(90Hz)，不改的话新装应用在自动档只有 90Hz。
+
+---
 
 ## 验证
 
@@ -73,84 +129,182 @@ build/                   # zip 与参考补丁产物
 su -c 'sh /data/adb/modules/oplus165hz/tools/verify.sh'
 ```
 
-要点：**切到目标应用、滑动几下再跑**，看 `mActiveRenderFrameRate`；只跑一次只能看到当前前台。
+输出分 6 段：
 
-日志：`/cache/oplus165hz.log`。
-
-## 回退
-
-- 关开关：改 `config/config.sh` 里的 `=1` 为 `=0`，重启。
-- 完整卸载：管理器里删除模块并重启，`uninstall.sh` 会清掉 work 目录与写入的档位。
-
-## 与 Mountify / 其它挂载类模块的兼容性
-
-结论：**可以共存**，因为两者挂的不是同一层。
-
-- Mountify 是 OverlayFS 元模块，只处理「模块目录里有 `system/`」的模块，把这些文件 overlay 到 `/system`（以及 `system/product` 这类映射）。**本模块没有 `system/` 目录**，所以 Mountify 不会接管它，也不会与它抢同一路径。
-- 本模块是在 `post-fs-data` 里 `mount --bind` 单个文件到 `/my_product/etc/*`。`/my_product` 不是 `/system`，两者不重叠，谁先谁后都没有影响。
-- 模块里放了 `skip_mount` / `skip_mountify` 两个标记文件，明确告诉 KernelSU/APatch/Mountify 不要走挂载流程（本模块本来也无需被挂载）。删掉这两个文件不影响功能。
-
-真正需要注意的是**可检测性**，而不是兼容性：
-
-- bind mount 会出现在 `/proc/mounts` 里，来源路径带模块 ID（`/data/adb/modules/oplus165hz/work/...`）。如果你的目的是躲检测（银行/反作弊），这个条目比 Mountify 的 overlay 更显眼；Mountify 只负责它自己那块，不会隐藏本模块的挂载。
-- 如果哪天想更隐蔽，可以把补丁文件放到一个与模块无关的通用路径（例如 `/dev/xxx` 之类的临时目录），或者改成把补丁写进 Mountify 能覆盖的分区——但对 `/my_product` 静态配置这条路，bind mount 是最直接的做法。
-
-## 系统更新（OTA）后还能用吗
-
-**能，设计上就是为升级准备的**：补丁不在包里写死，而是**每次开机从当前系统自己的文件重新生成**，再用结构校验确认只改了目标属性。所以 OTA 改了配置内容、加了新应用、调了 `rateId` 值，模块下次开机会跟着新文件走。
-
-自动适配的部分：
-
-| 变化 | 结果 |
+| 段 | 看什么 |
 |---|---|
-| `/my_product/etc/*.xml` 内容、条目增减、应用列表更新 | 自动跟随（每次开机重新生成） |
-| `rateId` 数值变化（例如某应用从 120 改 144） | 只把 `3`(120) 改 `7`，其它值原样保留 |
-| 新增/删除应用 | 新应用落在兜底档（`defaultRateId`），已被我们改成 `7-1-2-7` |
-| 动画 `targetFramerate` 数值 | 只把 `120` 改成 `165`，别的值不动 |
+| 1 | 补丁是否挂上（`mount | grep oplus165hz/work`） |
+| 1b | 三个目标路径上的挂载来源，确认没被别的模块/overlay 盖住 |
+| 2 | 设置档位（7=165，8=极速） |
+| 3 | `mActiveModeId` / `mActiveRenderFrameRate` |
+| 4 | SurfaceFlinger 的当前刷新率 |
+| 5 | 固件、基线指纹、表版本、`defaultRateId`、165/120 条目数 |
+| 6 | 日志尾部 |
 
-**不会**自动适配、需要更新模块的情况（都是「失效但不搞坏系统」）：
+**注意**：`dumpsys` 反映的是「当前前台」。要验证某个应用，先切到它、滑动几下，再跑脚本。
 
-| 变化 | 表现 | 日志关键字 |
-|---|---|---|
-| 属性名/格式变了（`rateId` 改名、列数变 6、换单引号） | 一个都没匹配到 → 放弃挂载，保持原厂 | `no value matched (format changed?)` |
-| 配置路径变了（文件挪走 / `/my_product` 改名） | 找不到文件 → 跳过 | `not present, skip` |
-| 165 的 `rateId` 语义变了（`7` 不再是 165） | **能改但效果不对**，这条最关键 | `mounted, rateId-165=...` 数字正常但实际不是 165 |
-| 档位设置键换了 | 只影响可选的 `FORCE_SETTING_MODE_165` | — |
+建议的逐项测试清单：
 
-v0.1.4 起，每次开机会把固件指纹写进 `/data/adb/modules/oplus165hz/state/firmware.txt`；换了系统会打一条：
+- [ ] 桌面左右滑、打开抽屉
+- [ ] 设置里上下滚
+- [ ] 微信 / QQ 聊天列表滑动
+- [ ] 浏览器滚动
+- [ ] 抖音 / B站（预期仍是低帧，属正常）
+- [ ] 相机取景（预期有自己的策略）
+- [ ] 游戏（预期 185 或游戏自身帧率）
+- [ ] 指纹解锁、下拉控制中心、多任务
 
+---
+
+## 系统更新（OTA）后
+
+**能用**，因为补丁是每次开机从新系统文件重新生成的。
+
+自动跟随：配置内容、条目增减、应用列表、`rateId` 数值、动画帧率值。
+
+会「失效但不搞坏系统」的情况：
+
+| 变化 | 日志关键字 |
+|---|---|
+| 属性名/列数/引号风格变了 | `no value matched (format changed?)` |
+| 配置文件路径变了 | `not present, skip` |
+| `rateId` 语义变了（7 不再是 165） | `mounted, rateId-165=N` 正常，但实测不是 165 —— 需要更新模块 |
+
+v0.1.4 起每次开机会记录固件指纹，换系统会打一条 `FIRMWARE CHANGED: 旧 -> 新`。
+
+OTA 常识：
+
+- A/B OTA 后 `/data` 里的模块还在，但 **root 会掉**，需要重新 patch boot；root 恢复后模块照常工作。
+- 跨大版本（17 → 18）风险最高：建议先把开关全置 0 或删模块，升级后抓一份新 dump 再决定。
+
+---
+
+## 与其它模块的兼容性
+
+| 模块 | 关系 |
+|---|---|
+| **Mountify** | 兼容。Mountify 只接管「模块目录里有 `system/`」的模块并 overlay 到 `/system`；本模块没有 `system/`，且带了 `skip_mount` / `skip_mountify` 标记，两者路径不重叠 |
+| **LSPosed 刷新率模块**（Refresh165、Screen Tuner 等） | **不要同时开**。它们 Hook `OplusRefreshRatePolicyImpl` 的最终出口，会和本模块的配置表叠加，行为难以预测 |
+| 其它改 `refresh_rate_config.xml` 的模块 | 冲突（同路径 bind mount）。只能留一个 |
+| 改 `peak_refresh_rate` / `min_refresh_rate` 的脚本 | 一般不冲突，但可能互相覆盖，建议只留一个 |
+| 温控类模块 | 不冲突；本模块不绕温控 |
+
+> 可检测性提醒：bind mount 会出现在 `/proc/mounts`，来源路径含模块 ID。如果目的是躲银行/反作弊检测，这条记录比 Mountify 的 overlay 更显眼。
+
+---
+
+## 目录结构
+
+```text
+module/                        模块本体（打包进 zip 的内容）
+├── module.prop                模块信息
+├── customize.sh               安装脚本（权限、提示）
+├── post-fs-data.sh            生成补丁 + 校验 + bind mount
+├── service.sh                 boot 后补挂、可选写档位、自检记录
+├── uninstall.sh               按原值还原设置、清理 work/state
+├── common/util.sh             日志 / 挂载 / 校验 / 固件指纹
+├── config/config.sh           用户开关
+├── tools/verify.sh            一键自检
+├── tools/collect.sh           重新抓 dump（不修改任何东西）
+├── skip_mount                 KernelSU/APatch 挂载跳过标记
+├── skip_mountify              Mountify 跳过标记
+└── META-INF/...               Magisk 安装入口
+
+tools/build.ps1                打包 zip
+ANALYSIS.md                    真机 dump 的完整分析
+AUDIT.md                       破坏性命令审计报告
+CHANGELOG.md                   更新记录
 ```
-FIRMWARE CHANGED: OnePlus/PYB110/...:17/... -> OnePlus/PYB110/...:18/...
+
+---
+
+## 从源码构建
+
+需要 Windows + PowerShell（Windows PowerShell 5.1 或 PowerShell 7 均可）：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build.ps1
+# 产物：build/oplus165hz-v0.1.4.zip
 ```
 
-同时日志会记下原厂表版本和条目数（`version=20261030 rateId-entries=2193`）以及挂载后的统计（`mounted, rateId-165=1307 rateId-120=0`）——升级后对比这几个数就知道有没有生效。
+脚本会：
 
-升级后自检（3 条命令）：
+- 从 `module/module.prop` 读 `id` / `version` 生成文件名；
+- 校验 id/version 字符白名单，并确认输出路径在 `build/` 内；
+- 按目录结构打包全部 13 个文件。
 
-```sh
-su -c 'tail -n 40 /cache/oplus165hz.log'          # 看有没有 FIRMWARE CHANGED / no value matched
-su -c 'sh /data/adb/modules/oplus165hz/tools/verify.sh'   # 看表的版本、165/120 条目数、实际帧率
-su -c 'sh /data/adb/modules/oplus165hz/tools/collect.sh'  # 有问题就重新抓 dump，我来改模块
-```
+> 改 `module/` 下任何脚本后记得重新打包；`.gitattributes` 已确保 `.sh` 入库为 LF（CRLF 会让 Android 的 `sh` 报 bad interpreter）。
 
-OTA 本身的两点常识：
+---
 
-- A/B OTA 后 `/data` 里的模块还在，但 **root 会掉**，需要重新 patch boot；恢复 root 后模块照常工作，不用重刷模块。
-- 跨大版本（ColorOS 17 → 18）风险最高，建议先关掉模块再升级（把 `config.sh` 里的开关置 0 或删模块），升完抓一份新 dump 再决定。
+## 排障
 
-## 已知边界
+**完全不生效**
 
-- 温控（`thermalLimit=47`、`appSwitchBoostMaxTemperature=47`）不绕过，高温仍会降频。
-- 游戏仍是 185，视频仍是 90/60；要改是单独的取舍。
-- 面板能力 165 ≠ 应用渲染 165；应用自身只画 60 帧时强制 165 只是重复帧。
+1. `tail -n 40 /cache/oplus165hz.log`，看有没有 `MOUNT OK`。
+2. 有 `MOUNT FAIL` → 检查 SELinux 上下文是否复制成功（日志里的 `WARN: could not copy SELinux context`）。
+3. 有 `no value matched (format changed?)` → 固件改了表格式，需要更新模块（把 `collect.sh` 抓的 dump 提 issue）。
+4. 没有挂载记录 → 模块没被识别，确认 `/data/adb/modules/oplus165hz/` 存在且没有 `disable` 文件。
 
-## 下一步
+**只对部分应用有效**
 
-1. 实机验证 v0.1 是否真的把 120 的应用拉到 165（`verify.sh` + 逐应用记录）。
-2. 根据结果决定是否需要 LSPosed 兜底（`OplusRefreshRatePolicyImpl` 最终 mode 出口、`OplusRefreshRateCore$Vote`、`startAppSwitchBoost`）。
-3. v0.2 再考虑 `frtc_capability` / `level_list_for_165` / 逐应用白名单。
+先确认这些应用在表里的第 4/5 列是什么。原厂把视频/音乐压到 90/60（第 4 列 `1`/`2`），本模块**故意不动**这些。想连视频一起拉 165，属于另一个取舍（会有 pulldown 抖动）。
 
-## 原对话要点（沿用）
+**卡开机 / 黑屏**
 
-- 仅改 `peak_refresh_rate` / `min_refresh_rate` 不够，ColorOS 私有层会覆盖。
-- rateId 语义：`1=90 2=60 3=120 4=144 7=165 8=185`（本机已按 `getRefreshRateById` 标定口径核对，与一加15 一致，但 modeId 必须按机型查）。
+1. 长按音量下键进 Magisk 安全模式（模块会被禁用）。
+2. 或进 recovery，删除 `/data/adb/modules/oplus165hz`。
+3. 重启后跑一次 `collect.sh`，把 dump 提 issue。
+
+本模块的所有校验都是「失败就保持原厂」，如果真卡开机，大概率是厂商解析器对语义非法的配置报错 —— 请务必保留 dump 以便定位。
+
+**升级系统后失效**
+
+见上面「系统更新（OTA）后」，把日志里的 `FIRMWARE CHANGED` 和新 dump 一起提。
+
+---
+
+## 安全性与可逆性
+
+- 不修改 `/system`、`/my_product` 等分区文件，只做 bind mount。
+- 不写 `persist.*` 属性，不关 SELinux，不绕温控，不 reboot 用户设备。
+- 唯一的系统状态写入是「可选的档位设置」，写前存原值、卸载按原值还原。
+- 完整审计（每条命令的作用与风险）见 [AUDIT.md](AUDIT.md)。
+
+---
+
+## 已知限制
+
+- 不绕温控：`thermalLimit=47`、`appSwitchBoostMaxTemperature=47` 保持原厂，高温照旧降频。
+- 不动 185（极速）与视频的 90/60 策略。
+- 不动 `frtc_capability`（游戏 FRTC 上限），`PATCH_VRR_LEVEL165` 仍是实验项。
+- 静态配置无法表达「未知应用如果是视频就压回 60」这类运行时判断；需要那层逻辑只能上 LSPosed。
+- 面板 165 ≠ 应用渲染 165：应用只画 60 帧时强制 165 只是重复帧，更费电。
+
+---
+
+## 更新记录
+
+见 [CHANGELOG.md](CHANGELOG.md)。当前 [v0.1.4](https://github.com/wanlyg/OnePlus16-165Hz/releases/tag/v0.1.4)。
+
+---
+
+## 致谢
+
+思路与 hook 点参考（本模块只用了其中的配置层结论，没有复用代码）：
+
+- [Refresh165](https://github.com/wanwei1028/Refresh165) — ColorOS 17 的 rateId 语义与厂商类清单
+- [OnePlus15-165HZ](https://github.com/barsikus007/OnePlus15-165HZ) — `refresh_rate_config.xml` 的 bind mount 做法
+- [Screen-Tuner](https://github.com/MaZaGnGy/Screen-Tuner) — per-app 与 LTPO 策略参考
+
+---
+
+## 许可证
+
+本仓库暂未声明开源许可证（默认保留所有权利）。如需转载、二次分发或用于其它机型，请先开 issue 联系作者。
+
+---
+
+## 免责声明
+
+刷机有风险。模块虽然做了校验与回退设计，但仍可能导致开机异常。请自行备份、确认能进安全模式，并承担相应后果。作者不对任何设备损坏、数据丢失或保修失效负责。
